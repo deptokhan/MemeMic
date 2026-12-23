@@ -182,7 +182,7 @@ class ManageActivity : Activity() {
         if (selected.isEmpty()) return
         val n = selected.size
         dialog().setTitle("Delete $n meme${if (n == 1) "" else "s"}?")
-            .setMessage("They'll be removed from MemeMic. This can't be undone.")
+            .setMessage("They'll be removed from Momo Mic. This can't be undone.")
             .setPositiveButton("Delete") { _, _ ->
                 SoundStore.deleteMany(this, selected.toSet())
                 items.removeAll { it.id in selected }

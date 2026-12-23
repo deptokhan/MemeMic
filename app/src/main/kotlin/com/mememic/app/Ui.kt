@@ -192,6 +192,26 @@ object Ui {
         private fun reset() { fill.level = 0; base.setStroke(0, Color.TRANSPARENT); tail.text = len; tail.setTextColor(MUTED) }
     }
 
+    /** Sideways-scrolling row of playlist tabs */
+    fun tabs(ctx: Context, names: List<String>, selected: String, k: Float, onPick: (String) -> Unit,
+             onLong: ((String) -> Unit)? = null, onAdd: (() -> Unit)? = null): View {
+        val row = android.widget.LinearLayout(ctx)
+        fun chip(text: String, on: Boolean, click: () -> Unit) = label(ctx, text, 12f * k, Color.WHITE, true).apply {
+            gravity = Gravity.CENTER; maxLines = 1
+            setPadding(dpi(ctx, 12f * k), 0, dpi(ctx, 12f * k), 0)
+            val r = dp(ctx, 14f * k)
+            background = pressable(if (on) gradient(ACCENT1, ACCENT2, r) else rounded(SURFACE2, r), r)
+            setOnClickListener { click() }
+            row.addView(this, android.widget.LinearLayout.LayoutParams(-2, -1).apply { marginEnd = dpi(ctx, 6f * k) })
+        }
+        for (key in listOf("", "*") + names) {
+            val c = chip(if (key == "") "All" else if (key == "*") "★" else key, key == selected) { onPick(key) }
+            if (onLong != null && key != "" && key != "*") c.setOnLongClickListener { onLong(key); true }
+        }
+        if (onAdd != null) chip("+ Playlist", false, onAdd)
+        return android.widget.HorizontalScrollView(ctx).apply { isHorizontalScrollBarEnabled = false; addView(row, -2, -1) }
+    }
+
     /** White mic + sound-wave icon, drawn in code */
     class MicIcon(ctx: Context) : View(ctx) {
         private val p = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.WHITE; style = Paint.Style.FILL }

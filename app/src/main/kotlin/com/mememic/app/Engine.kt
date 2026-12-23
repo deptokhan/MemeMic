@@ -71,7 +71,7 @@ object Engine {
         if (binder?.pingBinder() == true) { io.execute { then(null) }; return }
         when (shizukuState()) {
             ShizukuState.NOT_RUNNING -> { io.execute { then("Shizuku is not running. Open the Shizuku app and start it.") }; return }
-            ShizukuState.NO_PERMISSION -> { io.execute { then("MemeMic doesn't have Shizuku permission yet.") }; return }
+            ShizukuState.NO_PERMISSION -> { io.execute { then("Momo Mic doesn't have Shizuku permission yet.") }; return }
             else -> {}
         }
         val first = synchronized(waiting) { waiting += then; waiting.size == 1 }
@@ -151,7 +151,7 @@ object Engine {
                     }
                 }
                 val ok = call(ShellService.TX_PLAY, { it.writeString(sound.id) }) { it.readInt() } == 1
-                if (ok) monitor(ctx, sound)
+                if (ok) { stopMonitors(); monitor(ctx, sound) }
                 if (ok) null else "Sound didn't load"
             }.getOrElse { "Couldn't play: ${it.message}" }
             if (done != null) main.post { done(err) }

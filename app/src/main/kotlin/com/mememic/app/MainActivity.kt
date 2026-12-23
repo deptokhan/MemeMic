@@ -61,6 +61,7 @@ class MainActivity : Activity() {
     private lateinit var meterRow: View
     private lateinit var meter: Ui.Meter
     private lateinit var soundGrid: GridLayout
+    private lateinit var tabBar: FrameLayout
     private lateinit var soundCount: TextView
     private val tiles = ArrayList<Ui.Tile>()
 
@@ -203,9 +204,9 @@ class MainActivity : Activity() {
                     orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
                     addView(FrameLayout(this@MainActivity).apply {
                         background = GradientDrawable(GradientDrawable.Orientation.TL_BR, intArrayOf(Ui.ACCENT1, Ui.ACCENT2)).apply { shape = GradientDrawable.OVAL }
-                        addView(Ui.MicIcon(this@MainActivity), FrameLayout.LayoutParams(dp(22), dp(22), Gravity.CENTER))
+                        addView(android.widget.ImageView(this@MainActivity).apply { setImageResource(R.drawable.logo) }, FrameLayout.LayoutParams(-1, -1))
                     }, LinearLayout.LayoutParams(dp(36), dp(36)).apply { marginEnd = dp(10) })
-                    addView(Ui.label(this@MainActivity, "MemeMic", 28f, Ui.TEXT, true))
+                    addView(Ui.label(this@MainActivity, "Momo Mic", 28f, Ui.TEXT, true))
                 })
                 addView(Ui.label(this@MainActivity, "Memes straight into your game mic", 13f, Ui.MUTED), lpMW(6))
             }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
@@ -285,7 +286,7 @@ class MainActivity : Activity() {
             switchRow("Floating meme panel", "Bubble over the game to fire memes", Prefs.overlay(this)) { on ->
                 Prefs.setOverlay(this, on)
                 if (on && !Settings.canDrawOverlays(this)) {
-                    toast("Allow \"Display over other apps\" for MemeMic, then come back")
+                    toast("Allow \"Display over other apps\" for Momo Mic, then come back")
                     startActivity(Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:$packageName")))
                 }
                 BoardService.refresh(this)
@@ -328,6 +329,8 @@ class MainActivity : Activity() {
             setLineSpacing(dpf(2), 1f)
         }, lpMW(12))
         soundGrid = GridLayout(this).apply { columnCount = 2 }
+        tabBar = FrameLayout(this)
+        content.addView(tabBar, lpMW(8))
         content.addView(soundGrid, lpMW(8))
 
         setContentView(ScrollView(this).apply {
@@ -384,7 +387,7 @@ class MainActivity : Activity() {
                 }
             }
             Engine.ShizukuState.NO_PERMISSION -> {
-                shizukuText.text = "Shizuku is running, but MemeMic needs permission to use it."
+                shizukuText.text = "Shizuku is running, but Momo Mic needs permission to use it."
                 shizukuBtn.text = "Grant permission"
                 shizukuBtn.setOnClickListener { Engine.requestPermission() }
             }
@@ -435,7 +438,7 @@ class MainActivity : Activity() {
             if (err != null) { setStatus(Ui.RED, "Couldn't start", err, false); return@start }
             startForegroundService(Intent(this, BoardService::class.java))
             if (Prefs.overlay(this) && !Settings.canDrawOverlays(this))
-                toast("Floating panel is off: allow \"Display over other apps\" for MemeMic")
+                toast("Floating panel is off: allow \"Display over other apps\" for Momo Mic")
             refreshLive()
         }
     }
@@ -511,14 +514,21 @@ class MainActivity : Activity() {
     // ---------------------------------------------------------------- sounds
 
     private fun refreshSounds() {
-        val sounds = SoundStore.listFavFirst(this)
+        val sounds = SoundStore.listTab(this)
+        tabBar.removeAllViews()
+        tabBar.addView(Ui.tabs(this, SoundStore.playlists(this), SoundStore.tab(this), 1.1f,
+            onPick = { SoundStore.setTab(this, it); refreshSounds() },
+            onLong = { playlistMenu(it) }, onAdd = { askName("New playlist", "") {
+                if (SoundStore.addPlaylist(this, it)) SoundStore.setTab(this, it) else toast("That name is already used")
+                refreshSounds()
+            } }), FrameLayout.LayoutParams(-1, dp(34)))
         soundCount.text = sounds.size.toString()
         soundGrid.removeAllViews(); tiles.clear()
         val screenW = resources.displayMetrics.widthPixels
         val gap = dp(10)
         val w = (screenW - dp(36) - gap) / 2
         if (sounds.isEmpty()) {
-            soundGrid.addView(Ui.label(this, "No memes yet.\nTap Download to grab some.", 14f, Ui.MUTED).apply {
+            soundGrid.addView(Ui.label(this, "Nothing here yet.\nAdd a sound, or long-press one to move it into a playlist.", 14f, Ui.MUTED).apply {
                 gravity = Gravity.CENTER; setPadding(0, dp(28), 0, dp(28))
                 background = Ui.rounded(Ui.SURFACE, dpf(18), Ui.STROKE, dp(1))
             }, GridLayout.LayoutParams().apply { width = screenW - dp(36); columnSpec = GridLayout.spec(0, 2) })
@@ -533,7 +543,7 @@ class MainActivity : Activity() {
             tile.addView(Ui.label(this, "▶", 11f, Color.WHITE, true).apply {
                 gravity = Gravity.CENTER
                 background = Ui.pressable(GradientDrawable().apply { shape = GradientDrawable.OVAL; setColor(0x40000000) }, dpf(14))
-                setOnClickListener { previewSound(s); tile.playing(ms) }
+                setOnClickListener { tiles.forEach { it.stop() }; previewSound(s); tile.playing(ms) }
             }, FrameLayout.LayoutParams(dp(28), dp(28), Gravity.BOTTOM or Gravity.END).apply { setMargins(0, 0, dp(6), dp(6)) })
             // ☆ / ★ favourite (favourites go to the top and become quick buttons in game)
             tile.addView(Ui.label(this, if (s.fav) "★" else "☆", 16f, if (s.fav) 0xFFFFD54A.toInt() else 0xCCFFFFFF.toInt(), true).apply {
@@ -557,8 +567,8 @@ class MainActivity : Activity() {
     private fun sendOrPreview(s: SoundStore.Sound, tile: Ui.Tile) {
         val ms = SoundStore.durationMs(this, s)
         if (tile.isPlaying) { tile.stop(); stopPreview(); Engine.stopSound(s.id); return }
-        if (!Engine.live) { previewSound(s); tile.playing(ms); return }
-        Engine.play(this, s) { err -> if (err != null) toast(err) else tile.playing(ms) }
+        if (!Engine.live) { tiles.forEach { it.stop() }; previewSound(s); tile.playing(ms); return }
+        Engine.play(this, s) { err -> if (err != null) toast(err) else { tiles.forEach { it.stop() }; stopPreview(); tile.playing(ms) } }
     }
 
     private fun stopAll() {
@@ -566,9 +576,31 @@ class MainActivity : Activity() {
         tiles.forEach { it.stop() }
     }
 
+    private fun askName(title: String, old: String, done: (String) -> Unit) {
+        val et = EditText(this).apply { setText(old); setSingleLine(); setSelection(old.length) }
+        dialog().setTitle(title).setView(FrameLayout(this).apply { setPadding(dp(20), dp(8), dp(20), 0); addView(et) })
+            .setPositiveButton("Save") { _, _ -> et.text.toString().trim().let { if (it.isNotEmpty()) done(it) } }
+            .setNegativeButton("Cancel", null).show()
+    }
+
+    private fun playlistMenu(name: String) {
+        dialog().setTitle(name).setItems(arrayOf("Rename", "Delete playlist (sounds are kept)")) { _, i ->
+            if (i == 0) askName("Rename playlist", name) { SoundStore.renamePlaylist(this, name, it); SoundStore.setTab(this, it); refreshSounds() }
+            else { SoundStore.deletePlaylist(this, name); refreshSounds() }
+        }.show()
+    }
+
+    private fun moveMenu(s: SoundStore.Sound) {
+        val names = SoundStore.playlists(this)
+        if (names.isEmpty()) { toast("Make a playlist first with + Playlist"); return }
+        val items = (names + "No playlist").toTypedArray()
+        dialog().setTitle("Move to").setItems(items) { _, i -> SoundStore.moveTo(this, s.id, names.getOrElse(i) { "" }); refreshSounds() }.show()
+    }
+
     private fun soundMenu(s: SoundStore.Sound) {
-        dialog().setTitle(s.name).setItems(arrayOf("Rename", "Set picture", "Remove picture", "Delete")) { _, i ->
-            if (i == 1) pickPicture(s.id)
+        dialog().setTitle(s.name).setItems(arrayOf("Rename", "Set picture", "Remove picture", "Delete", "Move to playlist")) { _, i ->
+            if (i == 4) moveMenu(s)
+            else if (i == 1) pickPicture(s.id)
             else if (i == 2) { SoundStore.imageFile(this, s.id).delete(); refreshSounds() }
             else if (i == 0) {
                 val et = EditText(this).apply { setText(s.name); setSingleLine(); setSelection(s.name.length) }
@@ -640,7 +672,7 @@ class MainActivity : Activity() {
                         if (c.moveToFirst()) c.getString(0) else null
                     }
                 }.getOrNull()?.substringBeforeLast('.') ?: "Sound"
-                runCatching { SoundStore.addUri(this, u, name) }.onSuccess { ok++; last = it }.onFailure {
+                runCatching { SoundStore.addUri(this, u, name) }.onSuccess { ok++; last = it; SoundStore.tab(this).let { t -> if (t != "" && t != "*") SoundStore.moveTo(this, it.id, t) } }.onFailure {
                     android.util.Log.e("MemeMic", "import failed: $u", it)
                     errs += "$name: ${it.message ?: it.javaClass.simpleName}"
                 }
@@ -663,13 +695,13 @@ class MainActivity : Activity() {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults)
         if (requestCode == REQ_MIC) {
             if (grantResults.firstOrNull() == PackageManager.PERMISSION_GRANTED) recordDialog()
-            else toast("MemeMic needs microphone access to record clips")
+            else toast("Momo Mic needs microphone access to record clips")
         }
     }
 
     @android.annotation.SuppressLint("MissingPermission")
     private fun recordDialog() {
-        if (Engine.live) { toast("Press Stop first: MemeMic is using the mic for the game right now"); return }
+        if (Engine.live) { toast("Press Stop first: Momo Mic is using the mic for the game right now"); return }
         if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
             requestPermissions(arrayOf(Manifest.permission.RECORD_AUDIO), REQ_MIC); return
         }

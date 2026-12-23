@@ -149,7 +149,7 @@ class ShellService(base: Context) : Binder() {
                 TX_PLAY -> {
                     val id = data.readString() ?: ""
                     val clip = synchronized(clips) { clips[id] }
-                    if (clip != null) synchronized(voices) { voices += Voice(id, clip) }
+                    if (clip != null) synchronized(voices) { voices.clear(); voices += Voice(id, clip) }
                     reply?.writeInt(if (clip != null) 1 else 0)
                 }
                 TX_STOP_SOUNDS -> {

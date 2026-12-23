@@ -21,7 +21,7 @@ import kotlin.math.abs
  * which is exactly what the mixer in [ShellService] consumes, so playing is instant.
  */
 object SoundStore {
-    data class Sound(val id: String, val name: String, val fav: Boolean = false)
+    data class Sound(val id: String, val name: String, val fav: Boolean = false, val list: String = "")
 
     private const val MAX_SECONDS = 600
     private const val SR = ShellService.SR
@@ -50,14 +50,14 @@ object SoundStore {
     @Synchronized
     fun list(ctx: Context): List<Sound> = runCatching {
         val a = JSONArray(index(ctx).readText())
-        (0 until a.length()).map { a.getJSONObject(it).let { o -> Sound(o.getString("id"), o.getString("name"), o.optBoolean("fav")) } }
+        (0 until a.length()).map { a.getJSONObject(it).let { o -> Sound(o.getString("id"), o.getString("name"), o.optBoolean("fav"), o.optString("list")) } }
             .filter { pcmFile(ctx, it).exists() }
     }.getOrDefault(emptyList())
 
     @Synchronized
     private fun save(ctx: Context, l: List<Sound>) {
         val a = JSONArray()
-        l.forEach { a.put(JSONObject().put("id", it.id).put("name", it.name).apply { if (it.fav) put("fav", true) }) }
+        l.forEach { a.put(JSONObject().put("id", it.id).put("name", it.name).apply { if (it.fav) put("fav", true); if (it.list.isNotEmpty()) put("list", it.list) }) }
         val tmp = File(dir(ctx), "index.json.tmp")
         tmp.writeText(a.toString())
         tmp.renameTo(index(ctx))
@@ -98,6 +98,48 @@ object SoundStore {
     @Synchronized
     fun rename(ctx: Context, s: Sound, name: String) {
         save(ctx, list(ctx).map { if (it.id == s.id) it.copy(name = name) else it })
+    }
+
+    // ---- playlists. Tab keys: "" = all, "*" = favourites, anything else = a playlist name
+    private fun prefs(ctx: Context) = ctx.getSharedPreferences("playlists", Context.MODE_PRIVATE)
+
+    fun playlists(ctx: Context): List<String> = runCatching {
+        val a = JSONArray(prefs(ctx).getString("names", "[]"))
+        (0 until a.length()).map { a.getString(it) }
+    }.getOrDefault(emptyList())
+
+    private fun setPlaylists(ctx: Context, l: List<String>) = prefs(ctx).edit().putString("names", JSONArray(l).toString()).apply()
+
+    fun tab(ctx: Context): String = (prefs(ctx).getString("tab", "") ?: "").let { if (it == "" || it == "*" || it in playlists(ctx)) it else "" }
+    fun setTab(ctx: Context, key: String) = prefs(ctx).edit().putString("tab", key).apply()
+
+    /** Returns false if the name is empty, reserved or already used */
+    fun addPlaylist(ctx: Context, name: String): Boolean {
+        if (name.isEmpty() || name == "*" || playlists(ctx).any { it.equals(name, true) }) return false
+        setPlaylists(ctx, playlists(ctx) + name)
+        return true
+    }
+
+    @Synchronized
+    fun renamePlaylist(ctx: Context, old: String, new: String) {
+        if (!addPlaylist(ctx, new)) return
+        setPlaylists(ctx, playlists(ctx).filter { it != new }.map { if (it == old) new else it })
+        save(ctx, list(ctx).map { if (it.list == old) it.copy(list = new) else it })
+    }
+
+    @Synchronized
+    fun deletePlaylist(ctx: Context, name: String) {
+        setPlaylists(ctx, playlists(ctx).filter { it != name })
+        save(ctx, list(ctx).map { if (it.list == name) it.copy(list = "") else it })
+    }
+
+    @Synchronized
+    fun moveTo(ctx: Context, id: String, playlist: String) =
+        save(ctx, list(ctx).map { if (it.id == id) it.copy(list = playlist) else it })
+
+    fun listTab(ctx: Context): List<Sound> {
+        val key = tab(ctx)
+        return listFavFirst(ctx).filter { key == "" || (key == "*" && it.fav) || it.list == key }
     }
 
     fun exists(ctx: Context, name: String) = list(ctx).any { it.name.equals(name, ignoreCase = true) }

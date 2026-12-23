@@ -87,7 +87,7 @@ class BoardService : Service() {
         val target = Prefs.targetLabel(this)
         val n = Notification.Builder(this, CH)
             .setSmallIcon(R.drawable.ic_launcher)
-            .setContentTitle("MemeMic is live")
+            .setContentTitle("Momo Mic is live")
             .setContentText("Sending your mic + memes to $target")
             .setContentIntent(open)
             .setOngoing(true)
@@ -106,6 +106,8 @@ class BoardService : Service() {
     private var bubbleCore: View? = null
     private var bubblePulse: android.animation.ObjectAnimator? = null
     private var playingUntil = 0L
+    private var nowId = ""
+    private var nowEnd = 0L
     private val rows = ArrayList<Ui.Tile>()
     private var quickView: View? = null
     private var quickLp: WindowManager.LayoutParams? = null
@@ -178,7 +180,12 @@ class BoardService : Service() {
         val ms = SoundStore.durationMs(this, s)
         Engine.play(this, s) { err ->
             if (err != null) Toast.makeText(this, err, Toast.LENGTH_SHORT).show()
-            else { r.playing(ms); markPlaying(ms) }
+            else {
+                rows.forEach { it.stop() }; quickRows.forEach { it.stop() }
+                nowId = s.id; nowEnd = android.os.SystemClock.uptimeMillis() + ms
+                playingUntil = 0
+                r.playing(ms); markPlaying(ms)
+            }
         }
     }
 
@@ -257,6 +264,7 @@ class BoardService : Service() {
         Engine.stopSounds()
         rows.forEach { it.stop() }
         quickRows.forEach { it.stop() }
+        nowId = ""
         playingUntil = 0; handler.removeCallbacks(stopPulse); stopPulse.run()
     }
 
@@ -265,7 +273,7 @@ class BoardService : Service() {
         if (quickView != null) quickDismissed = true
         hideQuick()
         val blp = bubbleLp ?: return
-        val sounds = SoundStore.listFavFirst(this)
+        val sounds = SoundStore.listTab(this)
         val dm = resources.displayMetrics
         val screenW = dm.widthPixels; val screenH = dm.heightPixels
         val margin = dp(8)
@@ -309,7 +317,7 @@ class BoardService : Service() {
 
         // the list: one row per meme; tap = play, tap a playing row = stop it
         val list = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-        if (sounds.isEmpty()) list.addView(Ui.label(this, "No memes yet.\nAdd some in MemeMic.", 11.5f * k, Ui.MUTED).apply {
+        if (sounds.isEmpty()) list.addView(Ui.label(this, "Nothing here yet.", 11.5f * k, Ui.MUTED).apply {
             gravity = Gravity.CENTER; setPadding(0, sdp(10), 0, sdp(10))
         })
         for (chunk in sounds.chunked(cols)) {
@@ -319,6 +327,8 @@ class BoardService : Service() {
                 SoundStore.image(this, s.id)?.let { r.setImage(it); r.title.gravity = Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL }
                 r.setOnClickListener { fire(s, r) }
                 rows += r
+                val left = nowEnd - android.os.SystemClock.uptimeMillis()
+                if (s.id == nowId && left > 0) r.playing(left)
                 line.addView(r, LinearLayout.LayoutParams(0, rowH, 1f).apply { if (i > 0) marginStart = gap })
             }
             // keep the last line's tiles the same width
@@ -327,7 +337,8 @@ class BoardService : Service() {
         }
 
         val lines = maxOf(1, (sounds.size + cols - 1) / cols)
-        val wantH = pad * 2 + headH + sdp(7) + lines * (rowH + gap)
+        val tabH = sdp(28)
+        val wantH = pad * 2 + headH + sdp(7) + tabH + sdp(7) + lines * (rowH + gap)
         // never cover more than ~half the screen height in landscape, about a third in portrait
         val panelH = minOf(wantH, (screenH * (if (portrait) 0.45f else 0.7f)).toInt())
 
@@ -336,6 +347,9 @@ class BoardService : Service() {
             setPadding(pad, pad, pad, pad)
             background = Ui.rounded(0xE6121419.toInt(), sdp(16).toFloat(), 0x26FFFFFF, dp(1))
             addView(header, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, headH))
+            addView(Ui.tabs(this@BoardService, SoundStore.playlists(this@BoardService), SoundStore.tab(this@BoardService), k,
+                onPick = { SoundStore.setTab(this@BoardService, it); showPanel() }),
+                LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, tabH).apply { topMargin = sdp(7) })
             addView(ScrollView(this@BoardService).apply {
                 addView(list); isVerticalFadingEdgeEnabled = true; setFadingEdgeLength(sdp(18))
                 isVerticalScrollBarEnabled = false; overScrollMode = View.OVER_SCROLL_NEVER
