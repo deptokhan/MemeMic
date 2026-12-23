@@ -18,7 +18,7 @@ android {
         applicationId = "com.mememic.app"
         minSdk = 29          // mic injection (AudioPolicy loopback for recorders) needs Android 10+
         targetSdk = 35
-        versionCode = 2
+        versionCode = 3
         versionName = "1.0.1"
     }
     signingConfigs {
@@ -30,6 +30,7 @@ android {
         }
     }
     buildTypes {
+        debug { applicationIdSuffix = ".custom" }
         release {
             isMinifyEnabled = false
             signingConfig = if (signingProps != null) signingConfigs.getByName("release") else signingConfigs.getByName("debug")
