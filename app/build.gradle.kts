@@ -18,10 +18,16 @@ android {
         applicationId = "com.mememic.app"
         minSdk = 29          // mic injection (AudioPolicy loopback for recorders) needs Android 10+
         targetSdk = 35
-        versionCode = 3
+        versionCode = 4
         versionName = "1.0.1"
     }
     signingConfigs {
+        getByName("debug") {
+            storeFile = file("momo.keystore")
+            storePassword = "momomic"
+            keyAlias = "momo"
+            keyPassword = "momomic"
+        }
         if (signingProps != null) create("release") {
             storeFile = file(signingProps.getProperty("storeFile"))
             storePassword = signingProps.getProperty("storePassword")
