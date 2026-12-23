@@ -100,7 +100,7 @@ object SoundStore {
         save(ctx, list(ctx).map { if (it.id == s.id) it.copy(name = name) else it })
     }
 
-    // ---- playlists. Tab keys: "" = all, "*" = favourites, anything else = a playlist name
+    // ---- playlists. Tab keys: "-" = not in any playlist, "" = all, "*" = favourites, anything else = a playlist name
     private fun prefs(ctx: Context) = ctx.getSharedPreferences("playlists", Context.MODE_PRIVATE)
 
     fun playlists(ctx: Context): List<String> = runCatching {
@@ -110,12 +110,12 @@ object SoundStore {
 
     private fun setPlaylists(ctx: Context, l: List<String>) = prefs(ctx).edit().putString("names", JSONArray(l).toString()).apply()
 
-    fun tab(ctx: Context): String = (prefs(ctx).getString("tab", "") ?: "").let { if (it == "" || it == "*" || it in playlists(ctx)) it else "" }
+    fun tab(ctx: Context): String = (prefs(ctx).getString("tab", "-") ?: "-").let { if (it == "-" || it == "" || it == "*" || it in playlists(ctx)) it else "-" }
     fun setTab(ctx: Context, key: String) = prefs(ctx).edit().putString("tab", key).apply()
 
     /** Returns false if the name is empty, reserved or already used */
     fun addPlaylist(ctx: Context, name: String): Boolean {
-        if (name.isEmpty() || name == "*" || playlists(ctx).any { it.equals(name, true) }) return false
+        if (name.isEmpty() || name in listOf("*", "-") || name.equals("New", true) || name.equals("All", true) || playlists(ctx).any { it.equals(name, true) }) return false
         setPlaylists(ctx, playlists(ctx) + name)
         return true
     }
@@ -137,9 +137,13 @@ object SoundStore {
     fun moveTo(ctx: Context, id: String, playlist: String) =
         save(ctx, list(ctx).map { if (it.id == id) it.copy(list = playlist) else it })
 
+    @Synchronized
+    fun moveMany(ctx: Context, ids: Set<String>, playlist: String) =
+        save(ctx, list(ctx).map { if (it.id in ids) it.copy(list = playlist) else it })
+
     fun listTab(ctx: Context): List<Sound> {
         val key = tab(ctx)
-        return listFavFirst(ctx).filter { key == "" || (key == "*" && it.fav) || it.list == key }
+        return listFavFirst(ctx).filter { when (key) { "" -> true; "-" -> it.list.isEmpty(); "*" -> it.fav; else -> it.list == key } }
     }
 
     fun exists(ctx: Context, name: String) = list(ctx).any { it.name.equals(name, ignoreCase = true) }

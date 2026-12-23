@@ -62,6 +62,9 @@ class MainActivity : Activity() {
     private lateinit var meter: Ui.Meter
     private lateinit var soundGrid: GridLayout
     private lateinit var tabBar: FrameLayout
+    private lateinit var selectBar: LinearLayout
+    private var selecting = false
+    private val picked = HashSet<String>()
     private lateinit var soundCount: TextView
     private val tiles = ArrayList<Ui.Tile>()
 
@@ -184,6 +187,7 @@ class MainActivity : Activity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        if (savedInstanceState == null) SoundStore.setTab(this, "-")
         window.statusBarColor = Ui.BG
         window.navigationBarColor = Ui.BG
 
@@ -331,6 +335,8 @@ class MainActivity : Activity() {
         soundGrid = GridLayout(this).apply { columnCount = 2 }
         tabBar = FrameLayout(this)
         content.addView(tabBar, lpMW(8))
+        selectBar = LinearLayout(this)
+        content.addView(selectBar, lpMW(8))
         content.addView(soundGrid, lpMW(8))
 
         setContentView(ScrollView(this).apply {
@@ -522,6 +528,16 @@ class MainActivity : Activity() {
                 if (SoundStore.addPlaylist(this, it)) SoundStore.setTab(this, it) else toast("That name is already used")
                 refreshSounds()
             } }), FrameLayout.LayoutParams(-1, dp(34)))
+        picked.retainAll(SoundStore.list(this).map { it.id }.toSet())
+        selectBar.removeAllViews()
+        fun button(text: String, primary: Boolean, click: () -> Unit) =
+            selectBar.addView(pill(text, primary, 36, click), LinearLayout.LayoutParams(0, dp(36), 1f).apply { marginEnd = dp(6) })
+        if (!selecting) button("☑ Select", false) { selecting = true; refreshSounds() }
+        else {
+            button("Select all", false) { picked.addAll(sounds.map { it.id }); refreshSounds() }
+            button("Move (${picked.size})", true) { moveSelected() }
+            button("Cancel", false) { selecting = false; picked.clear(); refreshSounds() }
+        }
         soundCount.text = sounds.size.toString()
         soundGrid.removeAllViews(); tiles.clear()
         val screenW = resources.displayMetrics.widthPixels
@@ -555,6 +571,16 @@ class MainActivity : Activity() {
                     refreshSounds()
                 }
             }, FrameLayout.LayoutParams(dp(28), dp(28), Gravity.TOP or Gravity.START).apply { setMargins(dp(6), dp(6), 0, 0) })
+            if (selecting) {
+                val on = s.id in picked
+                tile.alpha = if (on) 1f else 0.45f
+                if (on) tile.title.text = "✓ ${s.name}"
+                tile.setOnClickListener { if (!picked.add(s.id)) picked.remove(s.id); refreshSounds() }
+                tile.setOnLongClickListener(null)
+                tile.isLongClickable = false
+                // hide the small ▶ and ☆ buttons so a tap always selects
+                for (j in 0 until tile.childCount) tile.getChildAt(j).let { if (it.layoutParams.width == dp(28)) it.visibility = View.GONE }
+            }
             tiles += tile
             soundGrid.addView(tile, GridLayout.LayoutParams().apply {
                 width = w; height = dp(100)
@@ -595,6 +621,22 @@ class MainActivity : Activity() {
         if (names.isEmpty()) { toast("Make a playlist first with + Playlist"); return }
         val items = (names + "No playlist").toTypedArray()
         dialog().setTitle("Move to").setItems(items) { _, i -> SoundStore.moveTo(this, s.id, names.getOrElse(i) { "" }); refreshSounds() }.show()
+    }
+
+    private fun moveSelected() {
+        if (picked.isEmpty()) { toast("Tap the sounds you want first"); return }
+        val names = SoundStore.playlists(this)
+        fun move(to: String) {
+            SoundStore.moveMany(this, picked.toSet(), to)
+            selecting = false; picked.clear(); refreshSounds()
+        }
+        dialog().setTitle("Move ${picked.size} to").setItems((names + "+ New playlist" + "Remove from playlist").toTypedArray()) { _, i ->
+            when {
+                i < names.size -> move(names[i])
+                i == names.size -> askName("New playlist", "") { if (SoundStore.addPlaylist(this, it)) move(it) else toast("That name can't be used") }
+                else -> move("")
+            }
+        }.show()
     }
 
     private fun soundMenu(s: SoundStore.Sound) {
@@ -672,7 +714,7 @@ class MainActivity : Activity() {
                         if (c.moveToFirst()) c.getString(0) else null
                     }
                 }.getOrNull()?.substringBeforeLast('.') ?: "Sound"
-                runCatching { SoundStore.addUri(this, u, name) }.onSuccess { ok++; last = it; SoundStore.tab(this).let { t -> if (t != "" && t != "*") SoundStore.moveTo(this, it.id, t) } }.onFailure {
+                runCatching { SoundStore.addUri(this, u, name) }.onSuccess { ok++; last = it; SoundStore.tab(this).let { t -> if (t != "" && t != "*" && t != "-") SoundStore.moveTo(this, it.id, t) } }.onFailure {
                     android.util.Log.e("MemeMic", "import failed: $u", it)
                     errs += "$name: ${it.message ?: it.javaClass.simpleName}"
                 }

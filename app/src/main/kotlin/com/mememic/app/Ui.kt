@@ -204,9 +204,9 @@ object Ui {
             setOnClickListener { click() }
             row.addView(this, android.widget.LinearLayout.LayoutParams(-2, -1).apply { marginEnd = dpi(ctx, 6f * k) })
         }
-        for (key in listOf("", "*") + names) {
-            val c = chip(if (key == "") "All" else if (key == "*") "★" else key, key == selected) { onPick(key) }
-            if (onLong != null && key != "" && key != "*") c.setOnLongClickListener { onLong(key); true }
+        for (key in listOf("-", "*") + names + "") {
+            val c = chip(when (key) { "" -> "All"; "-" -> "New"; "*" -> "★"; else -> key }, key == selected) { onPick(key) }
+            if (onLong != null && key in names) c.setOnLongClickListener { onLong(key); true }
         }
         if (onAdd != null) chip("+ Playlist", false, onAdd)
         return android.widget.HorizontalScrollView(ctx).apply { isHorizontalScrollBarEnabled = false; addView(row, -2, -1) }
