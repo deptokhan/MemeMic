@@ -141,9 +141,19 @@ object SoundStore {
     fun moveMany(ctx: Context, ids: Set<String>, playlist: String) =
         save(ctx, list(ctx).map { if (it.id in ids) it.copy(list = playlist) else it })
 
+    /** Drag and drop: put sound [id] where [target] is now */
+    @Synchronized
+    fun reorder(ctx: Context, id: String, target: String) {
+        val l = list(ctx).toMutableList()
+        val from = l.indexOfFirst { it.id == id }; val to = l.indexOfFirst { it.id == target }
+        if (from < 0 || to < 0 || from == to) return
+        l.add(to, l.removeAt(from))
+        save(ctx, l)
+    }
+
     fun listTab(ctx: Context): List<Sound> {
         val key = tab(ctx)
-        return listFavFirst(ctx).filter { when (key) { "" -> true; "-" -> it.list.isEmpty(); "*" -> it.fav; else -> it.list == key } }
+        return list(ctx).filter { when (key) { "" -> true; "-" -> it.list.isEmpty(); "*" -> it.fav; else -> it.list == key } }
     }
 
     fun exists(ctx: Context, name: String) = list(ctx).any { it.name.equals(name, ignoreCase = true) }

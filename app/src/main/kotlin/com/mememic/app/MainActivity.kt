@@ -210,7 +210,7 @@ class MainActivity : Activity() {
                         background = GradientDrawable(GradientDrawable.Orientation.TL_BR, intArrayOf(Ui.ACCENT1, Ui.ACCENT2)).apply { shape = GradientDrawable.OVAL }
                         addView(android.widget.ImageView(this@MainActivity).apply { setImageResource(R.drawable.logo) }, FrameLayout.LayoutParams(-1, -1))
                     }, LinearLayout.LayoutParams(dp(36), dp(36)).apply { marginEnd = dp(10) })
-                    addView(Ui.label(this@MainActivity, "Momo Mic", 28f, Ui.TEXT, true))
+                    addView(Ui.label(this@MainActivity, "Momo Mic", 28f, Ui.AMBER, true))
                 })
                 addView(Ui.label(this@MainActivity, "Memes straight into your game mic", 13f, Ui.MUTED), lpMW(6))
             }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
@@ -329,10 +329,10 @@ class MainActivity : Activity() {
             addView(pill("＋ Import", false, 44) { importFiles() }.apply { textSize = 13.5f; setPadding(dp(6), 0, dp(6), 0) },
                 LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
         }, lpMW(12))
-        content.addView(Ui.label(this, "Tap a meme to send it into the mic (or hear it yourself when not live). ▶ = only you hear it. Long-press to rename or delete.", 12f, Ui.MUTED).apply {
+        content.addView(Ui.label(this, "Tap a meme to send it into the mic (or hear it yourself when not live). ▶ = only you hear it. Long-press to select, move or edit.", 12f, Ui.MUTED).apply {
             setLineSpacing(dpf(2), 1f)
         }, lpMW(12))
-        soundGrid = GridLayout(this).apply { columnCount = 2 }
+        soundGrid = GridLayout(this).apply { columnCount = 3 }
         tabBar = FrameLayout(this)
         content.addView(tabBar, lpMW(8))
         selectBar = LinearLayout(this)
@@ -340,6 +340,7 @@ class MainActivity : Activity() {
         content.addView(soundGrid, lpMW(8))
 
         setContentView(ScrollView(this).apply {
+            background = Ui.gradient(0xFF1C1608.toInt(), Ui.BG, 0f, GradientDrawable.Orientation.TOP_BOTTOM)
             setBackgroundColor(Ui.BG); fitsSystemWindows = true; overScrollMode = View.OVER_SCROLL_NEVER
             addView(content)
         })
@@ -530,36 +531,52 @@ class MainActivity : Activity() {
             } }), FrameLayout.LayoutParams(-1, dp(34)))
         picked.retainAll(SoundStore.list(this).map { it.id }.toSet())
         selectBar.removeAllViews()
-        fun button(text: String, primary: Boolean, click: () -> Unit) =
-            selectBar.addView(pill(text, primary, 36, click), LinearLayout.LayoutParams(0, dp(36), 1f).apply { marginEnd = dp(6) })
-        if (!selecting) button("☑ Select", false) { selecting = true; refreshSounds() }
-        else {
-            button("Select all", false) { picked.addAll(sounds.map { it.id }); refreshSounds() }
-            button("Move (${picked.size})", true) { moveSelected() }
-            button("Cancel", false) { selecting = false; picked.clear(); refreshSounds() }
+        fun button(text: String, click: () -> Unit) = pill(text, false, 36, click).apply {
+            textSize = 12f; setPadding(0, 0, 0, 0)
+            selectBar.addView(this, LinearLayout.LayoutParams(0, dp(36), 1f).apply { marginEnd = dp(6) })
+        }
+        selectBar.visibility = if (selecting) View.VISIBLE else View.GONE
+        var moveButton: TextView? = null
+        var editButton: TextView? = null
+        fun updateBar() {
+            moveButton?.text = "Move (${picked.size})"
+            editButton?.alpha = if (picked.size == 1) 1f else 0.4f
+        }
+        if (selecting) {
+            button("Select all") { picked.addAll(sounds.map { it.id }); refreshSounds() }
+            moveButton = button("Move") { moveSelected() }
+            editButton = button("Edit") {
+                val one = SoundStore.list(this).singleOrNull { it.id in picked }
+                if (one == null) toast("Select only one sound to edit") else { endSelection(); soundMenu(one) }
+            }
+            button("Cancel") { endSelection() }
+            updateBar()
         }
         soundCount.text = sounds.size.toString()
         soundGrid.removeAllViews(); tiles.clear()
         val screenW = resources.displayMetrics.widthPixels
         val gap = dp(10)
-        val w = (screenW - dp(36) - gap) / 2
+        val w = (screenW - dp(36) - gap * 2) / 3
         if (sounds.isEmpty()) {
             soundGrid.addView(Ui.label(this, "Nothing here yet.\nAdd a sound, or long-press one to move it into a playlist.", 14f, Ui.MUTED).apply {
                 gravity = Gravity.CENTER; setPadding(0, dp(28), 0, dp(28))
                 background = Ui.rounded(Ui.SURFACE, dpf(18), Ui.STROKE, dp(1))
-            }, GridLayout.LayoutParams().apply { width = screenW - dp(36); columnSpec = GridLayout.spec(0, 2) })
+            }, GridLayout.LayoutParams().apply { width = screenW - dp(36); columnSpec = GridLayout.spec(0, 3) })
         }
         sounds.forEachIndexed { i, s ->
             val ms = SoundStore.durationMs(this, s)
-            val tile = Ui.Tile(this, s.id, s.name, dpf(16), 14.5f, "%.1fs".format(ms / 1000f))
+            val tile = Ui.Tile(this, s.id, s.name, dpf(16), 12.5f, "%.1fs".format(ms / 1000f))
             SoundStore.image(this, s.id)?.let { tile.setImage(it) }
             tile.setOnClickListener { sendOrPreview(s, tile) }
-            tile.setOnLongClickListener { soundMenu(s); true }
+            tile.setOnLongClickListener { selecting = true; picked.add(s.id); refreshSounds(); true }
             // ▶ preview (only you hear it)
             tile.addView(Ui.label(this, "▶", 11f, Color.WHITE, true).apply {
                 gravity = Gravity.CENTER
                 background = Ui.pressable(GradientDrawable().apply { shape = GradientDrawable.OVAL; setColor(0x40000000) }, dpf(14))
-                setOnClickListener { tiles.forEach { it.stop() }; previewSound(s); tile.playing(ms) }
+                setOnClickListener {
+                    if (tile.isPlaying) { tile.stop(); stopPreview() }
+                    else { tiles.forEach { it.stop() }; previewSound(s); tile.playing(ms) }
+                }
             }, FrameLayout.LayoutParams(dp(28), dp(28), Gravity.BOTTOM or Gravity.END).apply { setMargins(0, 0, dp(6), dp(6)) })
             // ☆ / ★ favourite (favourites go to the top and become quick buttons in game)
             tile.addView(Ui.label(this, if (s.fav) "★" else "☆", 16f, if (s.fav) 0xFFFFD54A.toInt() else 0xCCFFFFFF.toInt(), true).apply {
@@ -572,19 +589,31 @@ class MainActivity : Activity() {
                 }
             }, FrameLayout.LayoutParams(dp(28), dp(28), Gravity.TOP or Gravity.START).apply { setMargins(dp(6), dp(6), 0, 0) })
             if (selecting) {
-                val on = s.id in picked
-                tile.alpha = if (on) 1f else 0.45f
-                if (on) tile.title.text = "✓ ${s.name}"
-                tile.setOnClickListener { if (!picked.add(s.id)) picked.remove(s.id); refreshSounds() }
-                tile.setOnLongClickListener(null)
-                tile.isLongClickable = false
-                // hide the small ▶ and ☆ buttons so a tap always selects
-                for (j in 0 until tile.childCount) tile.getChildAt(j).let { if (it.layoutParams.width == dp(28)) it.visibility = View.GONE }
+                // the length label makes room for the tick box
+                for (j in 0 until tile.childCount) tile.getChildAt(j).let {
+                    if ((it.layoutParams as FrameLayout.LayoutParams).gravity == (Gravity.BOTTOM or Gravity.START)) it.visibility = View.GONE
+                }
+                val box = Ui.label(this, "", 14f, Color.WHITE, true).apply { gravity = Gravity.CENTER }
+                fun paint() {
+                    val on = s.id in picked
+                    box.text = if (on) "✓" else ""
+                    box.background = Ui.rounded(if (on) Ui.GREEN else 0x66000000, dpf(6), Color.WHITE, dp(2))
+                }
+                paint()
+                tile.addView(box, FrameLayout.LayoutParams(dp(22), dp(22), Gravity.BOTTOM or Gravity.START).apply { setMargins(dp(8), 0, 0, dp(9)) })
+                val toggle = View.OnClickListener { if (!picked.add(s.id)) picked.remove(s.id); paint(); updateBar() }
+                tile.setOnClickListener(toggle)
+                box.setOnClickListener(toggle)
+                // in select mode, hold and drag a tile to move it
+                tile.setOnLongClickListener {
+                    it.startDragAndDrop(android.content.ClipData.newPlainText("sound", s.id), View.DragShadowBuilder(it), s.id, 0)
+                }
+                tile.setOnDragListener { v, e -> onTileDrag(v, e, s.id) }
             }
             tiles += tile
             soundGrid.addView(tile, GridLayout.LayoutParams().apply {
                 width = w; height = dp(100)
-                setMargins(0, 0, if (i % 2 == 0) gap else 0, gap)
+                setMargins(0, 0, if (i % 3 != 2) gap else 0, gap)
             })
         }
         BoardService.refresh(this)
@@ -621,6 +650,40 @@ class MainActivity : Activity() {
         if (names.isEmpty()) { toast("Make a playlist first with + Playlist"); return }
         val items = (names + "No playlist").toTypedArray()
         dialog().setTitle("Move to").setItems(items) { _, i -> SoundStore.moveTo(this, s.id, names.getOrElse(i) { "" }); refreshSounds() }.show()
+    }
+
+    private fun onTileDrag(v: View, e: android.view.DragEvent, target: String): Boolean {
+        val id = e.localState as? String ?: return false
+        fun grow(to: Float) { v.animate().scaleX(to).scaleY(to).setDuration(120).start() }
+        when (e.action) {
+            android.view.DragEvent.ACTION_DRAG_ENTERED -> if (id != target) grow(1.1f)
+            android.view.DragEvent.ACTION_DRAG_EXITED, android.view.DragEvent.ACTION_DRAG_ENDED -> grow(1f)
+            android.view.DragEvent.ACTION_DRAG_LOCATION -> {
+                // scroll the page when dragging near the top or bottom edge
+                var p = v.parent
+                while (p != null && p !is ScrollView) p = p.parent
+                val pos = IntArray(2); v.getLocationOnScreen(pos)
+                val y = pos[1] + e.y
+                val h = resources.displayMetrics.heightPixels
+                if (y < h * 0.18f) (p as? ScrollView)?.scrollBy(0, -dp(14))
+                else if (y > h * 0.85f) (p as? ScrollView)?.scrollBy(0, dp(14))
+            }
+            android.view.DragEvent.ACTION_DROP -> if (id != target) {
+                SoundStore.reorder(this, id, target)
+                picked.remove(id)
+                v.post { refreshSounds() }
+            }
+        }
+        return true
+    }
+
+    private fun endSelection() {
+        selecting = false; picked.clear(); stopPreview(); refreshSounds()
+    }
+
+    @Deprecated("Deprecated in Java")
+    override fun onBackPressed() {
+        if (selecting) endSelection() else super.onBackPressed()
     }
 
     private fun moveSelected() {

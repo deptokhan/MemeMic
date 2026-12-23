@@ -24,28 +24,29 @@ import android.widget.TextView
 
 /** Shared look for the app screen and the in-game panel: dark "gaming" theme with gradient tiles. */
 object Ui {
-    const val BG = 0xFF0E1015.toInt()
-    const val SURFACE = 0xFF171A21.toInt()
-    const val SURFACE2 = 0xFF20242D.toInt()
-    const val STROKE = 0xFF2A2F3A.toInt()
-    const val TEXT = 0xFFF3F5F9.toInt()
-    const val MUTED = 0xFF98A1B2.toInt()
-    const val ACCENT1 = 0xFFFF6A3D.toInt()
-    const val ACCENT2 = 0xFFFF2E7E.toInt()
+    const val BG = 0xFF0B0B0F.toInt()
+    const val SURFACE = 0xFF16151A.toInt()
+    const val SURFACE2 = 0xFF222027.toInt()
+    const val STROKE = 0xFF3D3422.toInt()
+    const val TEXT = 0xFFFAF6EC.toInt()
+    const val MUTED = 0xFFA9A290.toInt()
+    const val ACCENT1 = 0xFFD99A14.toInt()
+    const val ACCENT2 = 0xFFA8660A.toInt()
+    const val GOLD_EDGE = 0x99E8B84A.toInt()
     const val GREEN = 0xFF2ED47A.toInt()
     const val RED = 0xFFFF4D5E.toInt()
-    const val AMBER = 0xFFFFB020.toInt()
+    const val AMBER = 0xFFFFC93C.toInt()
 
     /** Gradient pairs for meme tiles */
     private val TILE = arrayOf(
-        intArrayOf(0xFF6366F1.toInt(), 0xFF8B5CF6.toInt()),
-        intArrayOf(0xFF06B6D4.toInt(), 0xFF3B82F6.toInt()),
-        intArrayOf(0xFF10B981.toInt(), 0xFF0E9F6E.toInt()),
-        intArrayOf(0xFFF59E0B.toInt(), 0xFFEF4444.toInt()),
-        intArrayOf(0xFFEC4899.toInt(), 0xFF8B5CF6.toInt()),
-        intArrayOf(0xFF14B8A6.toInt(), 0xFF0EA5E9.toInt()),
-        intArrayOf(0xFFF97316.toInt(), 0xFFEC4899.toInt()),
-        intArrayOf(0xFF84CC16.toInt(), 0xFF16A34A.toInt()),
+        intArrayOf(0xFF3B2F7E.toInt(), 0xFF17132E.toInt()),
+        intArrayOf(0xFF0B4F6C.toInt(), 0xFF0A1F2E.toInt()),
+        intArrayOf(0xFF0F5C46.toInt(), 0xFF08231C.toInt()),
+        intArrayOf(0xFF7A4A08.toInt(), 0xFF2A1A05.toInt()),
+        intArrayOf(0xFF6E1F52.toInt(), 0xFF270B1E.toInt()),
+        intArrayOf(0xFF7F1D2D.toInt(), 0xFF2B0A10.toInt()),
+        intArrayOf(0xFF1E3A8A.toInt(), 0xFF0C1638.toInt()),
+        intArrayOf(0xFF4A4458.toInt(), 0xFF1A1822.toInt()),
     )
 
     /** Same sound -> same colors everywhere (based on its id) */
@@ -86,7 +87,7 @@ object Ui {
     class Tile(ctx: Context, override val id: String, name: String, private val radius: Float, textSp: Float, sub: String? = null) : FrameLayout(ctx), Playable {
         private val bg: GradientDrawable
         private var frame: GradientDrawable
-        private val clip = ClipDrawable(ColorDrawable(0x40FFFFFF), Gravity.START, ClipDrawable.HORIZONTAL)
+        private val clip = ClipDrawable(ColorDrawable(0x55FFC93C), Gravity.START, ClipDrawable.HORIZONTAL)
         private var anim: ValueAnimator? = null
         private val strokeW = dpi(ctx, 2f)
         val title: TextView
@@ -95,6 +96,7 @@ object Ui {
             val c = tileColors(id)
             bg = gradient(c[0], c[1], radius)
             frame = bg
+            frame.setStroke(dpi(ctx, 1.2f), GOLD_EDGE)
             val layers = LayerDrawable(arrayOf(bg, clip))
             background = pressable(layers, radius)
             clipToOutline = true
@@ -120,7 +122,7 @@ object Ui {
                 setImageBitmap(bmp); scaleType = android.widget.ImageView.ScaleType.CENTER_CROP
                 setColorFilter(0x40000000, android.graphics.PorterDuff.Mode.SRC_ATOP)
             }, 0, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT))
-            frame = rounded(Color.TRANSPARENT, radius)
+            frame = rounded(Color.TRANSPARENT, radius, GOLD_EDGE, dpi(context, 1.2f))
             foreground = LayerDrawable(arrayOf(frame, clip))
         }
 
@@ -141,7 +143,7 @@ object Ui {
 
         override fun stop() { anim?.cancel(); reset() }
         override val isPlaying get() = anim?.isRunning == true
-        private fun reset() { clip.level = 0; frame.setStroke(0, Color.TRANSPARENT) }
+        private fun reset() { clip.level = 0; frame.setStroke(dpi(context, 1.2f), GOLD_EDGE) }
     }
 
     /**
