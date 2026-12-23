@@ -184,7 +184,9 @@ class ShellService(base: Context) : Binder() {
             if (offset + n >= total) {
                 clips[id] = buf; uploading.remove(id)
                 // keep memory bounded: at most 40 cached clips
-                if (clips.size > 40) clips.keys.firstOrNull { it != id }?.let { clips.remove(it) }
+                while (clips.size > 1 && (clips.size > 40 || clips.values.sumOf { it.size.toLong() } > 40_000_000L)) {
+                    clips.remove(clips.keys.first { it != id })
+                }
             }
         }
     }

@@ -526,6 +526,7 @@ class MainActivity : Activity() {
         sounds.forEachIndexed { i, s ->
             val ms = SoundStore.durationMs(this, s)
             val tile = Ui.Tile(this, s.id, s.name, dpf(16), 14.5f, "%.1fs".format(ms / 1000f))
+            SoundStore.image(this, s.id)?.let { tile.setImage(it) }
             tile.setOnClickListener { sendOrPreview(s, tile) }
             tile.setOnLongClickListener { soundMenu(s); true }
             // ▶ preview (only you hear it)
@@ -566,8 +567,10 @@ class MainActivity : Activity() {
     }
 
     private fun soundMenu(s: SoundStore.Sound) {
-        dialog().setTitle(s.name).setItems(arrayOf("Rename", "Delete")) { _, i ->
-            if (i == 0) {
+        dialog().setTitle(s.name).setItems(arrayOf("Rename", "Set picture", "Remove picture", "Delete")) { _, i ->
+            if (i == 1) pickPicture(s.id)
+            else if (i == 2) { SoundStore.imageFile(this, s.id).delete(); refreshSounds() }
+            else if (i == 0) {
                 val et = EditText(this).apply { setText(s.name); setSingleLine(); setSelection(s.name.length) }
                 dialog().setTitle("Rename").setView(FrameLayout(this).apply { setPadding(dp(20), dp(8), dp(20), 0); addView(et) })
                     .setPositiveButton("Save") { _, _ -> SoundStore.rename(this, s, et.text.toString().trim().ifEmpty { s.name }); refreshSounds() }
@@ -580,26 +583,30 @@ class MainActivity : Activity() {
         }.show()
     }
 
-    private fun stopPreview() { runCatching { preview?.stop(); preview?.release() }; preview = null }
+    private fun stopPreview() { preview?.let { LocalPlay.release(it) }; preview = null }
 
     /** Play a sound locally (only you hear it) */
     private fun previewSound(s: SoundStore.Sound) {
         stopPreview()
-        bg.execute {
-            val bytes = runCatching { SoundStore.pcmFile(this, s).readBytes() }.getOrNull() ?: return@execute
-            val pcm = ShortArray(bytes.size / 2).also { ByteBuffer.wrap(bytes).order(ByteOrder.LITTLE_ENDIAN).asShortBuffer().get(it) }
-            main.post {
-                val t = AudioTrack.Builder()
-                    .setAudioAttributes(AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_MEDIA).build())
-                    .setAudioFormat(AudioFormat.Builder().setSampleRate(ShellService.SR).setChannelMask(AudioFormat.CHANNEL_OUT_MONO).setEncoding(AudioFormat.ENCODING_PCM_16BIT).build())
-                    .setTransferMode(AudioTrack.MODE_STATIC)
-                    .setBufferSizeInBytes(maxOf(pcm.size * 2, 4096))
-                    .build()
-                t.write(pcm, 0, pcm.size)
-                t.play()
-                preview = t
-            }
-        }
+        val t = AudioTrack.Builder()
+            .setAudioAttributes(AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_MEDIA).build())
+            .setAudioFormat(AudioFormat.Builder().setSampleRate(ShellService.SR).setChannelMask(AudioFormat.CHANNEL_OUT_MONO).setEncoding(AudioFormat.ENCODING_PCM_16BIT).build())
+            .setTransferMode(AudioTrack.MODE_STREAM)
+            .setBufferSizeInBytes(ShellService.SR)
+            .build()
+        t.play()
+        LocalPlay.stream(t, SoundStore.pcmFile(this, s))
+        preview = t
+    }
+
+    private var pictureFor: String? = null
+
+    private fun pickPicture(id: String) {
+        pictureFor = id
+        startActivityForResult(Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
+            addCategory(Intent.CATEGORY_OPENABLE)
+            type = "image/*"
+        }, 4711)
     }
 
     private fun importFiles() {
@@ -613,26 +620,37 @@ class MainActivity : Activity() {
     @Deprecated("Deprecated in Java")
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
         super.onActivityResult(requestCode, resultCode, data)
+        if (requestCode == 4711) {
+            val id = pictureFor ?: return
+            val uri = data?.data ?: return
+            runCatching { SoundStore.setImage(this, id, uri) }.onFailure { toast(it.message ?: "Couldn't use that picture") }
+            refreshSounds()
+            return
+        }
         if (requestCode != REQ_IMPORT || resultCode != RESULT_OK || data == null) return
         val uris = ArrayList<Uri>()
         data.clipData?.let { c -> for (i in 0 until c.itemCount) uris += c.getItemAt(i).uri }
         if (uris.isEmpty()) data.data?.let { uris += it }
         val prog = dialog().setMessage("Importing…").setCancelable(false).show()
         bg.execute {
-            var ok = 0; val errs = ArrayList<String>()
+            var ok = 0; val errs = ArrayList<String>(); var last: SoundStore.Sound? = null
             for (u in uris) {
                 val name = runCatching {
                     contentResolver.query(u, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { c ->
                         if (c.moveToFirst()) c.getString(0) else null
                     }
                 }.getOrNull()?.substringBeforeLast('.') ?: "Sound"
-                runCatching { SoundStore.addUri(this, u, name) }.onSuccess { ok++ }.onFailure {
+                runCatching { SoundStore.addUri(this, u, name) }.onSuccess { ok++; last = it }.onFailure {
                     android.util.Log.e("MemeMic", "import failed: $u", it)
                     errs += "$name: ${it.message ?: it.javaClass.simpleName}"
                 }
             }
             main.post {
                 prog.dismiss(); refreshSounds()
+                val added = last
+                if (ok == 1 && added != null) dialog().setMessage("Add a picture for \"${added.name}\"?")
+                    .setPositiveButton("Choose") { _, _ -> pickPicture(added.id) }
+                    .setNegativeButton("Skip", null).show()
                 toast("Imported $ok sound(s)" + if (errs.isEmpty()) "" else "\nFailed: " + errs.joinToString("\n"))
             }
         }

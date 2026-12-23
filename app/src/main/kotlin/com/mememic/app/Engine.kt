@@ -167,9 +167,6 @@ object Engine {
         val vol = Prefs.monitorVol(ctx) / 100f
         if (vol <= 0f) return
         runCatching {
-            val bytes = SoundStore.pcmFile(ctx, sound).readBytes()
-            val pcm = ShortArray(bytes.size / 2)
-            java.nio.ByteBuffer.wrap(bytes).order(java.nio.ByteOrder.LITTLE_ENDIAN).asShortBuffer().get(pcm)
             val t = android.media.AudioTrack.Builder()
                 .setAudioAttributes(android.media.AudioAttributes.Builder()
                     .setUsage(android.media.AudioAttributes.USAGE_GAME)
@@ -177,16 +174,16 @@ object Engine {
                 .setAudioFormat(android.media.AudioFormat.Builder().setSampleRate(ShellService.SR)
                     .setChannelMask(android.media.AudioFormat.CHANNEL_OUT_MONO)
                     .setEncoding(android.media.AudioFormat.ENCODING_PCM_16BIT).build())
-                .setTransferMode(android.media.AudioTrack.MODE_STATIC)
-                .setBufferSizeInBytes(maxOf(pcm.size * 2, 4096))
+                .setTransferMode(android.media.AudioTrack.MODE_STREAM)
+                .setBufferSizeInBytes(ShellService.SR)
                 .build()
-            t.write(pcm, 0, pcm.size)
             t.setVolume(vol)
             t.play()
+            LocalPlay.stream(t, SoundStore.pcmFile(ctx, sound))
             val entry = sound.id to t
             synchronized(monitors) { monitors += entry }
-            val ms = pcm.size * 1000L / ShellService.SR
-            main.postDelayed({ if (synchronized(monitors) { monitors.remove(entry) }) runCatching { t.release() } }, ms + 500)
+            val ms = SoundStore.durationMs(ctx, sound)
+            main.postDelayed({ if (synchronized(monitors) { monitors.remove(entry) }) LocalPlay.release(t) }, ms + 500)
         }.onFailure { Log.w(TAG, "monitor playback failed", it) }
     }
 
@@ -196,7 +193,7 @@ object Engine {
             val pick = monitors.filter { id == null || it.first == id }
             monitors.removeAll(pick.toSet()); pick
         }
-        l.forEach { (_, t) -> runCatching { t.pause(); t.flush(); t.stop() }; runCatching { t.release() } }
+        l.forEach { (_, t) -> LocalPlay.release(t) }
     }
 
     /** Stop one meme (tap a playing meme again) */

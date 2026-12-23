@@ -76,8 +76,16 @@ object Ui {
      * A meme tile: gradient background, name, and a white progress fill that sweeps across while the
      * sound plays. Call [Tile.playing] with the clip length to animate it.
      */
-    class Tile(ctx: Context, val id: String, name: String, radius: Float, textSp: Float, sub: String? = null) : FrameLayout(ctx) {
+    interface Playable {
+        val id: String
+        val isPlaying: Boolean
+        fun playing(ms: Long)
+        fun stop()
+    }
+
+    class Tile(ctx: Context, override val id: String, name: String, private val radius: Float, textSp: Float, sub: String? = null) : FrameLayout(ctx), Playable {
         private val bg: GradientDrawable
+        private var frame: GradientDrawable
         private val clip = ClipDrawable(ColorDrawable(0x40FFFFFF), Gravity.START, ClipDrawable.HORIZONTAL)
         private var anim: ValueAnimator? = null
         private val strokeW = dpi(ctx, 2f)
@@ -86,6 +94,7 @@ object Ui {
         init {
             val c = tileColors(id)
             bg = gradient(c[0], c[1], radius)
+            frame = bg
             val layers = LayerDrawable(arrayOf(bg, clip))
             background = pressable(layers, radius)
             clipToOutline = true
@@ -105,9 +114,19 @@ object Ui {
                 })
         }
 
-        fun playing(ms: Long) {
+        /** Show a picture behind the name; progress and border are then drawn on top of it */
+        fun setImage(bmp: android.graphics.Bitmap) {
+            addView(android.widget.ImageView(context).apply {
+                setImageBitmap(bmp); scaleType = android.widget.ImageView.ScaleType.CENTER_CROP
+                setColorFilter(0x40000000, android.graphics.PorterDuff.Mode.SRC_ATOP)
+            }, 0, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT))
+            frame = rounded(Color.TRANSPARENT, radius)
+            foreground = LayerDrawable(arrayOf(frame, clip))
+        }
+
+        override fun playing(ms: Long) {
             anim?.cancel()
-            bg.setStroke(strokeW, Color.WHITE)
+            frame.setStroke(strokeW, Color.WHITE)
             anim = ValueAnimator.ofInt(0, 10000).apply {
                 duration = ms.coerceAtLeast(200); interpolator = LinearInterpolator()
                 addUpdateListener { clip.level = it.animatedValue as Int }
@@ -120,16 +139,16 @@ object Ui {
             animate().scaleX(0.94f).scaleY(0.94f).setDuration(70).withEndAction { animate().scaleX(1f).scaleY(1f).setDuration(110) }
         }
 
-        fun stop() { anim?.cancel(); reset() }
-        val isPlaying get() = anim?.isRunning == true
-        private fun reset() { clip.level = 0; bg.setStroke(0, Color.TRANSPARENT) }
+        override fun stop() { anim?.cancel(); reset() }
+        override val isPlaying get() = anim?.isRunning == true
+        private fun reset() { clip.level = 0; frame.setStroke(0, Color.TRANSPARENT) }
     }
 
     /**
      * Compact list row for the in-game panel: colour dot, name (one line), length. While playing, the
      * row fills with the meme's colour from left to right and shows ■ (tap again to stop).
      */
-    class Row(ctx: Context, val id: String, name: String, lengthMs: Long, k: Float, fav: Boolean = false, compact: Boolean = false) : android.widget.LinearLayout(ctx) {
+    class Row(ctx: Context, override val id: String, name: String, lengthMs: Long, k: Float, fav: Boolean = false, compact: Boolean = false) : android.widget.LinearLayout(ctx), Playable {
         private val base = rounded(SURFACE2, dp(ctx, 10f * k))
         private val c = tileColors(id)
         private val fill = ClipDrawable(gradient((c[0] and 0x00FFFFFF) or 0x99000000.toInt(), (c[1] and 0x00FFFFFF) or 0x99000000.toInt(),
@@ -137,7 +156,7 @@ object Ui {
         private var anim: ValueAnimator? = null
         private val tail: TextView
         private val len = if (compact) "" else "%.1fs".format(lengthMs / 1000f)
-        val isPlaying get() = anim?.isRunning == true
+        override val isPlaying get() = anim?.isRunning == true
 
         init {
             orientation = HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
@@ -154,7 +173,7 @@ object Ui {
             addView(tail, LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT).apply { marginStart = dpi(ctx, if (compact) 2f else 6f * k) })
         }
 
-        fun playing(ms: Long) {
+        override fun playing(ms: Long) {
             anim?.cancel()
             base.setStroke(dpi(context, 1.5f), c[0])
             tail.text = "■"; tail.setTextColor(Color.WHITE)
@@ -169,7 +188,7 @@ object Ui {
             }
         }
 
-        fun stop() { anim?.cancel(); reset() }
+        override fun stop() { anim?.cancel(); reset() }
         private fun reset() { fill.level = 0; base.setStroke(0, Color.TRANSPARENT); tail.text = len; tail.setTextColor(MUTED) }
     }
 

@@ -1,6 +1,8 @@
 package com.mememic.app
 
 import android.content.Context
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
 import android.media.AudioFormat
 import android.media.MediaCodec
 import android.media.MediaExtractor
@@ -21,12 +23,28 @@ import kotlin.math.abs
 object SoundStore {
     data class Sound(val id: String, val name: String, val fav: Boolean = false)
 
-    private const val MAX_SECONDS = 60
+    private const val MAX_SECONDS = 600
     private const val SR = ShellService.SR
 
     private fun dir(ctx: Context) = File(ctx.filesDir, "sounds").apply { mkdirs() }
     private fun index(ctx: Context) = File(dir(ctx), "index.json")
     fun pcmFile(ctx: Context, s: Sound) = File(dir(ctx), "${s.id}.pcm")
+    fun imageFile(ctx: Context, id: String) = File(dir(ctx), "$id.jpg")
+
+    fun image(ctx: Context, id: String): Bitmap? = imageFile(ctx, id).takeIf { it.exists() }?.let { BitmapFactory.decodeFile(it.absolutePath) }
+
+    /** Save a small copy of the chosen picture for this sound */
+    fun setImage(ctx: Context, id: String, uri: Uri) {
+        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        ctx.contentResolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, bounds) }
+        var sample = 1
+        while (maxOf(bounds.outWidth, bounds.outHeight) / (sample * 2) >= 320) sample *= 2
+        val opts = BitmapFactory.Options().apply { inSampleSize = sample }
+        val bmp = ctx.contentResolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, opts) }
+            ?: throw IllegalStateException("Couldn't read that picture")
+        imageFile(ctx, id).outputStream().use { bmp.compress(Bitmap.CompressFormat.JPEG, 85, it) }
+    }
+
     fun durationMs(ctx: Context, s: Sound) = pcmFile(ctx, s).length() / 2 * 1000 / SR
 
     @Synchronized
@@ -47,14 +65,14 @@ object SoundStore {
 
     @Synchronized
     fun delete(ctx: Context, s: Sound) {
-        pcmFile(ctx, s).delete()
+        pcmFile(ctx, s).delete(); imageFile(ctx, s.id).delete()
         save(ctx, list(ctx).filter { it.id != s.id })
     }
 
     @Synchronized
     fun deleteMany(ctx: Context, ids: Set<String>) {
         val all = list(ctx)
-        all.filter { it.id in ids }.forEach { pcmFile(ctx, it).delete() }
+        all.filter { it.id in ids }.forEach { pcmFile(ctx, it).delete(); imageFile(ctx, it.id).delete() }
         save(ctx, all.filter { it.id !in ids })
     }
 
@@ -137,7 +155,7 @@ object SoundStore {
             var rate = inFmt.getInteger(MediaFormat.KEY_SAMPLE_RATE)
             var ch = inFmt.getInteger(MediaFormat.KEY_CHANNEL_COUNT)
             var isFloat = false
-            val mono = ArrayList<FloatArray>()
+            val mono = ArrayList<ShortArray>()
             var monoLen = 0L
             val limit = MAX_SECONDS.toLong() * 192000   // generous cap before resampling
             val info = MediaCodec.BufferInfo()
@@ -174,7 +192,7 @@ object SoundStore {
                                 val sb = ob.asShortBuffer()
                                 for (i in 0 until frames) { var s = 0f; for (c in 0 until ch) s += sb.get(); m[i] = s / ch }
                             }
-                            mono += m; monoLen += frames
+                            mono += ShortArray(frames) { m[it].toInt().coerceIn(-32768, 32767).toShort() }; monoLen += frames
                             codec.releaseOutputBuffer(oi, false)
                             if (info.flags and MediaCodec.BUFFER_FLAG_END_OF_STREAM != 0) outDone = true
                         }
@@ -184,7 +202,7 @@ object SoundStore {
                 runCatching { codec.stop() }; codec.release()
             }
             // join + resample to 48 kHz (linear interpolation is fine for meme clips)
-            val all = FloatArray(monoLen.toInt())
+            val all = ShortArray(monoLen.toInt())
             var p = 0
             for (m in mono) { System.arraycopy(m, 0, all, p, m.size); p += m.size }
             val outLen = minOf((all.size.toLong() * SR / rate).toInt(), SR * MAX_SECONDS)

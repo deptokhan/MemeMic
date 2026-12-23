@@ -106,7 +106,7 @@ class BoardService : Service() {
     private var bubbleCore: View? = null
     private var bubblePulse: android.animation.ObjectAnimator? = null
     private var playingUntil = 0L
-    private val rows = ArrayList<Ui.Row>()
+    private val rows = ArrayList<Ui.Tile>()
     private var quickView: View? = null
     private var quickLp: WindowManager.LayoutParams? = null
     private val quickRows = ArrayList<Ui.Row>()
@@ -144,6 +144,13 @@ class BoardService : Service() {
         }
         win.addView(core, android.widget.FrameLayout.LayoutParams(dp(BUBBLE), dp(BUBBLE), Gravity.CENTER))
         bubbleCore = core
+        val quit = Ui.label(this, "✕", 10f, Color.WHITE, true).apply {
+            gravity = Gravity.CENTER
+            background = GradientDrawable().apply { shape = GradientDrawable.OVAL; setColor(Ui.RED) }
+            elevation = dp(8).toFloat()
+            setOnClickListener { Engine.stop(this@BoardService); stopSelf() }
+        }
+        win.addView(quit, android.widget.FrameLayout.LayoutParams(dp(22), dp(22), Gravity.TOP or Gravity.END))
         val dm = resources.displayMetrics
         val lp = overlayLp(dp(BUBBLE_WIN), dp(BUBBLE_WIN)).apply {
             x = Prefs.bubbleX(this@BoardService).coerceIn(0, maxOf(0, dm.widthPixels - dp(BUBBLE_WIN)))
@@ -166,7 +173,7 @@ class BoardService : Service() {
     }
 
     /** One tap on a meme: play it, or stop it if it's already playing. Shared by the panel and quick buttons. */
-    private fun fire(s: SoundStore.Sound, r: Ui.Row) {
+    private fun fire(s: SoundStore.Sound, r: Ui.Playable) {
         if (r.isPlaying) { r.stop(); Engine.stopSound(s.id); return }
         val ms = SoundStore.durationMs(this, s)
         Engine.play(this, s) { err ->
@@ -266,7 +273,8 @@ class BoardService : Service() {
         // Panel size setting: Small / Medium / Large
         val k = scale()
         fun sdp(v: Int) = dp((v * k).toInt())
-        val panelW = sdp(178); val rowH = sdp(38); val gap = sdp(5); val pad = sdp(7); val headH = sdp(28)
+        val cols = 3; val cellW = sdp(76); val rowH = sdp(68); val gap = sdp(5); val pad = sdp(7); val headH = sdp(28)
+        val panelW = minOf(cellW * cols + gap * (cols - 1) + pad * 2, screenW - margin * 2)
         val rightRoom = screenW - (blp.x + dp(BUBBLE_WIN))
         val leftRoom = blp.x
         val onRight = rightRoom >= leftRoom
@@ -279,7 +287,7 @@ class BoardService : Service() {
         // LIVE keeps its natural width; the hint takes what's left and never wraps
         header.addView(Ui.label(this, "LIVE", 10f * k, Ui.GREEN, true).apply { maxLines = 1 },
             LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { marginEnd = sdp(6) })
-        header.addView(Ui.label(this, "hold bubble to stop", 8.5f * k, Ui.MUTED).apply {
+        header.addView(Ui.label(this, "hold bubble: stop", 8.5f * k, Ui.MUTED).apply {
             maxLines = 1; ellipsize = android.text.TextUtils.TruncateAt.END
         }, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
         val close = Ui.label(this, "✕", 11f * k, Color.WHITE, true).apply {
@@ -304,17 +312,24 @@ class BoardService : Service() {
         if (sounds.isEmpty()) list.addView(Ui.label(this, "No memes yet.\nAdd some in MemeMic.", 11.5f * k, Ui.MUTED).apply {
             gravity = Gravity.CENTER; setPadding(0, sdp(10), 0, sdp(10))
         })
-        for (s in sounds) {
-            val ms = SoundStore.durationMs(this, s)
-            val r = Ui.Row(this, s.id, s.name, ms, k, fav = s.fav)
-            r.setOnClickListener { fire(s, r) }
-            rows += r
-            list.addView(r, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, rowH).apply { bottomMargin = gap })
+        for (chunk in sounds.chunked(cols)) {
+            val line = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+            chunk.forEachIndexed { i, s ->
+                val r = Ui.Tile(this, s.id, if (s.fav) "★ ${s.name}" else s.name, dp(10).toFloat(), 10.5f * k)
+                SoundStore.image(this, s.id)?.let { r.setImage(it); r.title.gravity = Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL }
+                r.setOnClickListener { fire(s, r) }
+                rows += r
+                line.addView(r, LinearLayout.LayoutParams(0, rowH, 1f).apply { if (i > 0) marginStart = gap })
+            }
+            // keep the last line's tiles the same width
+            repeat(cols - chunk.size) { line.addView(View(this), LinearLayout.LayoutParams(0, rowH, 1f).apply { marginStart = gap }) }
+            list.addView(line, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, rowH).apply { bottomMargin = gap })
         }
 
-        val wantH = pad * 2 + headH + sdp(7) + maxOf(1, sounds.size) * (rowH + gap)
+        val lines = maxOf(1, (sounds.size + cols - 1) / cols)
+        val wantH = pad * 2 + headH + sdp(7) + lines * (rowH + gap)
         // never cover more than ~half the screen height in landscape, about a third in portrait
-        val panelH = minOf(wantH, (screenH * (if (portrait) 0.35f else 0.55f)).toInt())
+        val panelH = minOf(wantH, (screenH * (if (portrait) 0.45f else 0.7f)).toInt())
 
         val panel = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
@@ -328,7 +343,7 @@ class BoardService : Service() {
             alpha = 0f; translationX = if (onRight) -sdp(10).toFloat() else sdp(10).toFloat()
         }
         val lp = overlayLp(panelW, panelH).apply {
-            x = if (onRight) blp.x + dp(BUBBLE_WIN) + margin / 2 else (blp.x - margin / 2 - panelW).coerceAtLeast(margin)
+            x = (if (onRight) blp.x + dp(BUBBLE_WIN) + margin / 2 else blp.x - margin / 2 - panelW).coerceIn(margin, maxOf(margin, screenW - panelW - margin))
             y = (blp.y).coerceIn(margin, maxOf(margin, screenH - panelH - margin))
         }
         runCatching { wm.addView(panel, lp); panelView = panel; bubbleCore?.alpha = 1f }

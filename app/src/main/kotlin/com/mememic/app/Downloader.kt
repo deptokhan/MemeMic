@@ -27,7 +27,7 @@ object Downloader {
     private val NAME_KEYS = listOf("name", "title", "label", "text", "caption", "description")
     private const val UA = "Mozilla/5.0 (Linux; Android) MemeMic/1.0"
     private const val MAX_PAGE = 8 * 1024 * 1024
-    private const val MAX_FILE = 15 * 1024 * 1024
+    private const val MAX_FILE = 50 * 1024 * 1024
 
     private fun open(url: String): HttpURLConnection {
         var u = URL(url)
@@ -174,7 +174,7 @@ object Downloader {
                         val buf = ByteArray(16384); var total = 0
                         while (true) {
                             val n = ins.read(buf); if (n < 0) break
-                            total += n; if (total > MAX_FILE) throw IllegalStateException("File too big (over 15 MB)")
+                            total += n; if (total > MAX_FILE) throw IllegalStateException("File too big (over 50 MB)")
                             os.write(buf, 0, n)
                         }
                     }
