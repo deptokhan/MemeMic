@@ -13,8 +13,8 @@
         tools:ignore="QueryAllPackagesPermission" />
 
     <application
-        android:label="MemeMic"
-        android:icon="@drawable/ic_launcher"
+        android:label="Momo Mic"
+        android:icon="@drawable/app_icon"
         android:theme="@style/AppTheme"
         android:allowBackup="false">
 
